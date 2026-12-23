@@ -93,9 +93,10 @@ maintainer fills it in locally. If no reset command exists, do not plan the test
 
 **Once the write step was sent, an abort never skips the reset:** run the reset and the query
 after, then stop. This also applies if the write reported an error or a timeout, because it may
-have taken effect. If the reset answers 403 (e.g. mistyped password), repeat it with a new file
-name (`…_reset2.txt`). If it still fails, the maintainer restores the state in the Controme UI.
-Whether the UI can remove an API offset is an assumption; it expires after 10 minutes anyway.
+have taken effect. If the reset answers 403 (wrong password, typed or from the vault), repeat it
+with `-Prompt` and a new file name (`…_reset2.txt`). If it still fails, or on a curl error, the
+maintainer restores the state in the Controme UI. Whether the UI can remove an API offset is an
+assumption. A **room** offset expires after 10 minutes; for `houseoffset/` this is not proven.
 
 Example (room offset, `<ROOM>` is the room ID):
 
@@ -128,7 +129,8 @@ the differences and changed numbers; texts only as "Text unterschiedlich".
 - Measurements and timestamps always differ between two queries. Name the keys that must
   **not** differ, e.g. `setpoint` and `isTemporaryMode` (no scheduled scene change between the
   queries) and `offsets/api`. Never `offsets` as a whole: sources such as `Wetter` and `FPS` change
-  by themselves. A new `offsets/api/raum` with `0.0` after a reset is fine.
+  by themselves. A new `offsets/api/raum` (after a house offset: `offsets/api/haus`) with `0.0`
+  after a reset is fine.
 - At most 60 differences are listed per file. If the output ends with `... und <n> weitere`, the
   missing lines may hide a relevant change: the reset is **not** proven, check the Controme UI.
 
@@ -167,7 +169,7 @@ need `room_id = '<ROOM>'`.
 - Question: <assumption to be proven, with file:line or skill section>
 - Type: <read-only | write test, room <ROOM>, harmless value <value>>
 - Whole-house write (`houseoffset/` only): <no | approved by the maintainer on <date>>
-- Must not differ afterwards: <keys, e.g. setpoint, offsets/api (a new `raum` with 0.0 is fine)>
+- Must not differ afterwards: <keys, e.g. setpoint, offsets/api (a new `raum` or `haus` with 0.0 is fine)>
 
 ## Prerequisites
 - [ ] Appointment confirmed, first PC, PowerShell in the root of the aiocontrome checkout
@@ -203,8 +205,8 @@ need `room_id = '<ROOM>'`.
   .\scripts\controme-get.ps1 -Write -Path "set/json/v1/1/<PATH>/" -Field @{ <field> = '<original value>' } -OutFile "temp\<name>_reset.txt"
   ```
 - Expected: <…>
-- Abort if: status 403 → repeat with file name `<name>_reset2.txt`; 403 again or any status other
-  than <…> → restore the state in the Controme UI, then step 4
+- Abort if: status 403 → repeat with `-Prompt` and file name `<name>_reset2.txt`; 403 again, a curl
+  error or any status other than <…> → restore the state in the Controme UI, then step 4
 
 ### 4. Query after
 - Purpose: record the state after the reset
