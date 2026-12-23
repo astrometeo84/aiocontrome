@@ -13,3 +13,5 @@ build/
 .env.*
 *.pem
 .claude/settings.local.json
+# Raw live-test responses (real data), see skill live-test-plan
+/temp/
