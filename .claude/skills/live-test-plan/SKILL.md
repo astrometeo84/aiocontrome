@@ -52,7 +52,9 @@ Rules for commands:
 
 - Only `get/json/v1/…` and `set/json/v1/…`, with trailing slash. Never the internal `/api/v1/…`.
 - Never put credentials in a command. The script asks for them (password hidden) or reads them
-  from a vault. `-Prompt` forces the question, e.g. for a test with a wrong password.
+  from a vault. Reads send no credentials unless `-Auth` is given. `-Prompt` forces the question
+  (e.g. for a wrong password), but only together with `-Auth` or `-Write`; on a plain read it is
+  silently ignored and the test would prove nothing.
 - Use a new, neutral file name per step (`rd_before.json`): `compare_live.py` prints file names.
   Do not use `-Force`; an existing file stops the script and protects earlier results.
 - Unexpected status, HTML instead of JSON or a `curl.exe` error: stop, do not retry blindly.
@@ -61,9 +63,18 @@ Rules for commands:
 
 Only when no read test can answer the question, and only with a **harmless value**: the current
 value again, offset 0 (= remove), or the smallest and shortest change that shows the effect.
-Parameters come from skill `controme-api` (official docs), never from a guess. Always address one
-room. `temperaturszenen/` without `room_id` and `rooms/` without a room ID act on **all rooms**;
-do not use these forms.
+Parameters come from skill `controme-api` (official docs), never from a guess.
+
+Always address **one room**. Watch out for these endpoints:
+
+- `temperaturszenen/<SCENE>/` has the **scene** ID in the path, not the room ID. The room goes into
+  the field `room_id`, in the write **and** the reset command; without it the scene applies to
+  **all rooms**.
+- `rooms/` without a room ID acts on **all rooms**: do not use it.
+- `houseoffset/` acts on the whole house: only with the maintainer's explicit approval, recorded
+  in the plan itself.
+- `quickui/` changes the default duration for the whole system: **forbidden**. No way to read the
+  old value is known, so it cannot be reset.
 
 Order:
 
@@ -82,7 +93,9 @@ maintainer fills it in locally. If no reset command exists, do not plan the test
 
 **Once the write step was sent, an abort never skips the reset:** run the reset and the query
 after, then stop. This also applies if the write reported an error or a timeout, because it may
-have taken effect. If the reset fails, the maintainer restores the state in the Controme UI.
+have taken effect. If the reset answers 403 (e.g. mistyped password), repeat it with a new file
+name (`…_reset2.txt`). If it still fails, the maintainer restores the state in the Controme UI.
+Whether the UI can remove an API offset is an assumption; it expires after 10 minutes anyway.
 
 Example (room offset, `<ROOM>` is the room ID):
 
@@ -107,14 +120,17 @@ the differences and changed numbers; texts only as "Text unterschiedlich".
 - **The output of `compare_live.py` is enough for the chat.** Never paste or upload raw responses,
   header files or anything else from `temp`.
 - From `controme-get.ps1` report only the lines `Status`, `Typ` and `Größe`. Its other output can
-  contain the address (`-Write`) and local paths.
+  contain the address (`-Write`, curl errors, "Ungültige Adresse") and local paths. If the call
+  fails, report only the curl error number.
 - Keys that look like field names are printed in clear text. No recorded fixture has a name as
   key, but for responses of unknown shape (`vtr/`, `wetter_pro/` with data) the maintainer reads
   the output before sharing it.
 - Measurements and timestamps always differ between two queries. Name the keys that must
-  **not** differ (e.g. `setpoint`, `offsets`, `isTemporaryMode`).
+  **not** differ, e.g. `setpoint` and `isTemporaryMode` (no scheduled scene change between the
+  queries) and `offsets/api`. Never `offsets` as a whole: sources such as `Wetter` and `FPS` change
+  by themselves. A new `offsets/api/raum` with `0.0` after a reset is fine.
 - At most 60 differences are listed per file. If the output ends with `... und <n> weitere`, the
-  missing lines may hide a relevant change: the comparison proves nothing about them.
+  missing lines may hide a relevant change: the reset is **not** proven, check the Controme UI.
 
 ## New fixtures
 
@@ -140,7 +156,9 @@ includes a fixture.
 ## Plan template
 
 Write the plan in the maintainer's language (German); translate the headings. Leave out the write
-steps for a read-only test.
+steps for a read-only test. `<PATH>` is the path of the write endpoint from skill `controme-api`,
+e.g. `roomoffset/<ROOM>`. For scenes it is `temperaturszenen/<SCENE>`, and **both** `-Field` tables
+need `room_id = '<ROOM>'`.
 
 ````markdown
 # Live-test plan: <topic>
@@ -148,13 +166,15 @@ steps for a read-only test.
 - Date/time: <agreed with the maintainer | DRAFT, no appointment yet>
 - Question: <assumption to be proven, with file:line or skill section>
 - Type: <read-only | write test, room <ROOM>, harmless value <value>>
-- Must not differ afterwards: <keys>
+- Whole-house write (`houseoffset/` only): <no | approved by the maintainer on <date>>
+- Must not differ afterwards: <keys, e.g. setpoint, offsets/api (a new `raum` with 0.0 is fine)>
 
 ## Prerequisites
 - [ ] Appointment confirmed, first PC, PowerShell in the root of the aiocontrome checkout
 - [ ] `$env:CONTROME_IP` is set in this window
 - [ ] Folder `temp` exists, file names of this plan are not in use yet
-- [ ] Write test: nothing else writes to the room, reset command (step 3) is complete
+- [ ] Write test: only one room is addressed (or whole-house write approved above), nothing else
+      writes to it, reset command (step 3) is complete
 
 ## Steps
 
@@ -171,7 +191,7 @@ steps for a read-only test.
 - Purpose: <…>
 - Command:
   ```powershell
-  .\scripts\controme-get.ps1 -Write -Path "set/json/v1/1/<endpoint>/<ROOM>/" -Field @{ <field> = '<value>' } -OutFile "temp\<name>_write.txt"
+  .\scripts\controme-get.ps1 -Write -Path "set/json/v1/1/<PATH>/" -Field @{ <field> = '<value>' } -OutFile "temp\<name>_write.txt"
   ```
 - Expected: <…>
 - Abort if: <condition> → continue with step 3 (reset), then 4 and 5, then stop
@@ -180,10 +200,11 @@ steps for a read-only test.
 - Purpose: restore the original state
 - Command:
   ```powershell
-  .\scripts\controme-get.ps1 -Write -Path "set/json/v1/1/<endpoint>/<ROOM>/" -Field @{ <field> = '<original value>' } -OutFile "temp\<name>_reset.txt"
+  .\scripts\controme-get.ps1 -Write -Path "set/json/v1/1/<PATH>/" -Field @{ <field> = '<original value>' } -OutFile "temp\<name>_reset.txt"
   ```
 - Expected: <…>
-- Abort if: status is not <…> → restore the state in the Controme UI, then step 4
+- Abort if: status 403 → repeat with file name `<name>_reset2.txt`; 403 again or any status other
+  than <…> → restore the state in the Controme UI, then step 4
 
 ### 4. Query after
 - Purpose: record the state after the reset
@@ -201,7 +222,8 @@ steps for a read-only test.
   python .\scripts\compare_live.py "temp\<name>_before.json" "temp\<name>_after.json"
   ```
 - Expected: only measurements and timestamps differ
-- Abort if: a key from "Must not differ afterwards" is listed → check the room in the Controme UI
+- Abort if: a key from "Must not differ afterwards" is listed, or the output ends with
+  `... und <n> weitere` (reset not proven) → check the room in the Controme UI
 
 ## Please report
 - Per step: `Status`, `Typ`, `Größe`
