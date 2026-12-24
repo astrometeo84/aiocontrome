@@ -19,6 +19,7 @@ import pytest
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "compare_live.py"
 _FIXTURES = Path(__file__).resolve().parent / "fixtures"
+_API_SKILL = _SCRIPT.parents[1] / ".claude" / "skills" / "controme-api" / "SKILL.md"
 
 # Invented identifiers. The first two consist of letters only and look like field names.
 SECRETS = [
@@ -148,8 +149,8 @@ def test_private_text_not_printed_from_non_json(
         assert secret.lower() not in output.lower()
 
 
-def test_known_keys_cover_all_field_names_in_fixtures() -> None:
-    """Known responses keep readable paths: no field name from the fixtures is hashed."""
+def test_known_keys_are_exactly_the_documented_field_names() -> None:
+    """Fixture keys made of letters, "_" and "-" stay readable; nothing undocumented is added."""
     field_name = re.compile(r"[A-Za-z][A-Za-z_\-]{0,40}")
     found: set[str] = set()
 
@@ -166,6 +167,15 @@ def test_known_keys_cover_all_field_names_in_fixtures() -> None:
         collect(json.loads(path.read_text(encoding="utf-8-sig")))
     assert "raeume" in found
     assert found - compare.KNOWN_KEYS == set()
+    skill = _API_SKILL.read_text(encoding="utf-8")
+    assert {key for key in compare.KNOWN_KEYS - found if f'"{key}"' not in skill} == set()
+
+
+def test_key_that_is_not_valid_unicode_is_hashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = _compare(tmp_path, monkeypatch, capsys, {"\ud800": 1}, {})
+    assert re.fullmatch(r"   /<[0-9a-f]{6}>: nur in Referenz \(1\)", lines[1])
 
 
 # --- comparison -----------------------------------------------------------------------------------
@@ -266,6 +276,30 @@ def test_not_json(
     lines = _run(monkeypatch, capsys, *files)
     assert f"broken.txt: {len(content)} Bytes, kein JSON; null" in "\n".join(lines)
     assert lines[3:] == ["   Nicht vergleichbar (mindestens eine Datei ist kein JSON)."]
+
+
+def test_too_deeply_nested_json(tmp_path: Path) -> None:
+    depth = 3000
+    files = [tmp_path / "a.json", tmp_path / "b.json"]
+    for i, path in enumerate(files):
+        path.write_text("[" * depth + str(i) + "]" * depth, encoding="utf-8")
+    result = _process(*files)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines()[3:] == ["   Nicht vergleichbar (zu tief verschachtelt)."]
+
+
+def test_header_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = tmp_path / "a.json"
+    b = tmp_path / "b.json"
+    a.write_bytes(b'[{"raeume": [{"id": 7}]}]')
+    b.write_bytes(b'{"error": "x"}')
+    assert _run(monkeypatch, capsys, a, b)[:3] == [
+        "Referenz a.json: 25 Bytes, JSON; 1 Etage(n), 1 Räume, Raum-IDs [7]",
+        "",
+        "== b.json: 14 Bytes, JSON; Objekt(1)",
+    ]
 
 
 def test_every_file_is_compared_with_the_first(

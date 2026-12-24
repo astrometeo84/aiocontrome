@@ -122,15 +122,20 @@ the differences and changed numbers; texts only as "Text unterschiedlich".
   header files or anything else from `temp`.
 - From `controme-get.ps1` report only the lines `Status`, `Typ` and `Größe`. The script itself
   prints neither the address nor full local paths, but this rule stays: other output (field values
-  of a write call, the PowerShell prompt) is not needed. If the call fails, report only the curl
+  of a write call, the PowerShell prompt) is not needed, and errors that PowerShell reports before
+  the script starts (mistyped parameter) can contain both. If the call fails, report only the curl
   error number, or the line `Abbruch: …` if there is none.
 - Only known field names (`KNOWN_KEYS` in `compare_live.py`) are printed in clear text. Every other
-  key appears as a short hash such as `<313583>`, also numeric keys like output numbers.
+  key appears as a short hash such as `<313583>`: always keys with digits or spaces (output
+  numbers, `Relative Luftfeuchte`), and new keys in responses of unknown shape (`vtr/`,
+  `wetter_pro/` with data) or after firmware updates.
 - **Hash in a relevant path:** the maintainer looks the key up locally, by following the printed
-  path in the raw file in `temp`. They tell Claude the key only if it is a field name, never if it
-  is a name or an identifier (room, person, MAC, sensor ID); then they just say so. Claude then
-  adds the confirmed field name to `KNOWN_KEYS`, in a normal PR. Expect hashes for responses of
-  unknown shape (`vtr/`, `wetter_pro/` with data) and after firmware updates.
+  path in the raw file in `temp`. If several keys on that level are hashed, this prints the hash
+  of a candidate (first 6 hex digits of the SHA-256 of the key):
+  `python -c "import hashlib; print(hashlib.sha256(input('Key: ').encode()).hexdigest()[:6])"`.
+  The maintainer tells Claude the key only if it is a field name. If it is a name or an identifier
+  (room, person, MAC, sensor ID), they only say that. Claude then adds a confirmed field name to
+  `KNOWN_KEYS`, in a normal PR.
 - Measurements and timestamps always differ between two queries. Name the keys that must
   **not** differ, e.g. `setpoint` and `isTemporaryMode` (no scheduled scene change between the
   queries) and `offsets/api`. Never `offsets` as a whole: sources such as `Wetter` and `FPS` change

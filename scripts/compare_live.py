@@ -32,7 +32,8 @@ from typing import Any
 MAX_LINES = 60
 
 # Bekannte Feldnamen aus tests/fixtures/ und dem Skill controme-api. Nur diese erscheinen im
-# Klartext. Nur echte Feldnamen aufnehmen, nie Namen oder Kennungen (Skill live-test-plan).
+# Klartext; Schlüssel mit Ziffern oder Leerzeichen bleiben wie bisher ein Hash.
+# Nur echte Feldnamen aufnehmen, nie Namen oder Kennungen (Skill live-test-plan).
 KNOWN_KEYS = frozenset(
     {
         "Backupcontrol",
@@ -311,7 +312,11 @@ def main() -> None:
             print("   Nicht vergleichbar (mindestens eine Datei ist kein JSON).")
             continue
         out: list[str] = []
-        diff(ref, data, "", out)
+        try:
+            diff(ref, data, "", out)
+        except RecursionError:
+            print("   Nicht vergleichbar (zu tief verschachtelt).")
+            continue
         if not out:
             print("   JSON identisch (nur Formatierung unterschiedlich).")
             continue

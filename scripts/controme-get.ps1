@@ -14,7 +14,9 @@
     UTF-16-Umwandlung durch PowerShell). Sie enthält echte Daten und wird nicht weitergegeben;
     geteilt wird nur die Ausgabe von compare_live.py (Skill live-test-plan).
 
-    Die Ausgabe nennt weder die Adresse des Mini-Servers noch volle lokale Pfade.
+    Die Ausgabe nennt weder die Adresse des Mini-Servers noch volle lokale Pfade. Ausnahme:
+    Einen falsch geschriebenen Parameter meldet PowerShell selbst, bevor das Skript startet;
+    diese Meldung kann den Skriptpfad und die Aufrufzeile enthalten.
     Exit-Code: 0 = Antwort gespeichert oder Schreibaufruf nicht bestätigt, 1 = Abbruch.
 
     Hinweis: Der Mini-Server kann nur HTTP. Im lokalen Netz werden die Zugangsdaten deshalb
@@ -25,7 +27,7 @@
     Erlaubt sind nur "get/json/v1/..." und (mit -Write) "set/json/v1/...".
 
 .PARAMETER OutFile
-    Zieldatei für die Antwort. Wird nur mit -Force überschrieben.
+    Zieldatei für die Antwort, relativ zum aktuellen Ordner. Wird nur mit -Force überschrieben.
 
 .PARAMETER Ip
     Adresse des Mini-Servers. Standard: Umgebungsvariable CONTROME_IP, sonst Abfrage.
@@ -189,6 +191,9 @@ if ([string]::IsNullOrWhiteSpace($Ip)) { $Ip = Read-Host 'Adresse des Mini-Serve
 $Ip = $Ip.Trim()
 if ($Ip -notmatch '^[A-Za-z0-9.\-]+(:\d+)?$') { Stop-WithMessage 'Ungültige Adresse.' }
 
+if ([System.IO.Path]::IsPathRooted($OutFile)) {
+    Stop-WithMessage '-OutFile bitte relativ zum aktuellen Ordner angeben, z. B. "temp\antwort.json".'
+}
 $target = [System.IO.Path]::GetFullPath((Join-Path -Path (Get-Location) -ChildPath $OutFile))
 $headerFile = "$target.headers.txt"
 foreach ($f in @($target) + $(if ($Headers) { @($headerFile) } else { @() })) {
@@ -231,7 +236,8 @@ try {
 
     # -s ohne -S: curl-Fehlertexte können die Adresse enthalten. Kein 2>$null, das kann in Windows
     # PowerShell 5.1 mit ErrorActionPreference = Stop selbst einen Abbruch auslösen.
-    $curlArgs = @('-s', '-K', '-', '--max-time', '20', '-o', $target,
+    # -q (muss zuerst stehen): keine .curlrc lesen, sie könnte die Fehlertexte wieder einschalten.
+    $curlArgs = @('-q', '-s', '-K', '-', '--max-time', '20', '-o', $target,
         '-w', '%{http_code}|%{content_type}|%{size_download}')
     if ($Headers) { $curlArgs += @('-D', $headerFile) }
     $curlArgs += $url
